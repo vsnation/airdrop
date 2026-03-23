@@ -897,65 +897,48 @@ function loadShader() {
 // Contract Calls
 // =============================================================================
 
-function adCall(args, createTx) {
-    if (!connector || !isConnected) return Promise.reject(new Error('Wallet not connected'));
-    if (!shaderBytes) return Promise.reject(new Error('Shader not loaded'));
+// View call — read-only, returns parsed output
+async function adCall(args) {
+    if (!connector || !connector.isConnected()) throw new Error('Wallet not connected');
+    if (!shaderBytes) throw new Error('Shader not loaded');
 
-    return connector.callApi('invoke_contract', {
-        args: args,
-        contract: shaderBytes,
-        create_tx: createTx || false
-    }).then(function(result) {
-        if (result && result.output) {
-            try {
-                var parsed = JSON.parse(result.output);
-                if (parsed.error) {
-                    return Promise.reject(new Error(parsed.error));
-                }
-                if (result.raw_data) parsed.raw_data = result.raw_data;
-                if (result.txid) parsed.txid = result.txid;
-                return parsed;
-            } catch (e) {
-                // Not JSON
-            }
+    var result = await connector.invokeContract(args, shaderBytes, false);
+    if (result && result.output) {
+        try {
+            var parsed = JSON.parse(result.output);
+            if (parsed.error) throw new Error(parsed.error);
+            if (result.raw_data) parsed.raw_data = result.raw_data;
+            if (result.txid) parsed.txid = result.txid;
+            return parsed;
+        } catch (e) {
+            if (e.message && e.message !== result.output) throw e;
         }
-        if (result && result.raw_data) {
-            return connector.processInvokeData(result.raw_data).then(function(txResult) {
-                if (txResult && txResult.error) return Promise.reject(new Error(txResult.error.message || JSON.stringify(txResult.error)));
-                return { success: true, txid: txResult ? txResult.txid : null };
-            });
-        }
-        if (result && result.error) {
-            return Promise.reject(new Error(result.error.message || JSON.stringify(result.error)));
-        }
-        return result || {};
-    });
+    }
+    if (result && result.error) throw new Error(result.error.message || JSON.stringify(result.error));
+    return result || {};
 }
 
-function adTx(args) {
-    if (!connector || !isConnected) return Promise.reject(new Error('Wallet not connected'));
-    if (!shaderBytes) return Promise.reject(new Error('Shader not loaded'));
+// Transaction call — dry run then confirm via processInvokeData
+async function adTx(args) {
+    if (!connector || !connector.isConnected()) throw new Error('Wallet not connected');
+    if (!shaderBytes) throw new Error('Shader not loaded');
 
-    return connector.callApi('invoke_contract', {
-        args: args,
-        contract: shaderBytes,
-        create_tx: false
-    }).then(function(result) {
-        if (result && result.output) {
-            try {
-                var parsed = JSON.parse(result.output);
-                if (parsed.error) return Promise.reject(new Error(parsed.error));
-            } catch (e) { /* not JSON */ }
+    var result = await connector.invokeContract(args, shaderBytes, false);
+    if (result && result.output) {
+        try {
+            var parsed = JSON.parse(result.output);
+            if (parsed.error) throw new Error(parsed.error);
+        } catch (e) {
+            if (e.message) throw e;
         }
-        if (result && result.raw_data) {
-            return connector.processInvokeData(result.raw_data).then(function(txResult) {
-                if (txResult && txResult.error) return Promise.reject(new Error(txResult.error.message || JSON.stringify(txResult.error)));
-                return { success: true, txid: txResult ? txResult.txid : null };
-            });
-        }
-        if (result && result.error) return Promise.reject(new Error(result.error.message || JSON.stringify(result.error)));
-        return { success: true };
-    });
+    }
+    if (result && result.raw_data) {
+        var txResult = await connector.processInvokeData(result.raw_data);
+        if (txResult && txResult.error) throw new Error(txResult.error.message || JSON.stringify(txResult.error));
+        return { success: true, txid: txResult ? txResult.txid : null };
+    }
+    if (result && result.error) throw new Error(result.error.message || JSON.stringify(result.error));
+    return { success: true };
 }
 
 // =============================================================================
@@ -1694,18 +1677,12 @@ function adOnConnected() {
         btnCheck.disabled = norm.length < 4;
     }
 
-    loadShader().then(function() {
-        adLoadStats();
-        // If manage tab is active, load batches
-        var manageTab = document.querySelector('.ad-tab[data-tab="manage"]');
-        if (manageTab && manageTab.classList.contains('active')) {
-            adLoadMyBatches();
-        }
-        adUpdateCost();
-    }).catch(function(e) {
-        console.error('[Airdrop] Shader load failed:', e);
-        adToast('Failed to load shader', 'error');
-    });
+    adLoadStats();
+    adUpdateCost();
+    var managePanel = document.getElementById('panel-manage');
+    if (managePanel && managePanel.classList.contains('active')) {
+        adLoadMyBatches();
+    }
 }
 
 function adOnDisconnected() {
@@ -1734,22 +1711,17 @@ function adOnDisconnected() {
 // Initialization
 // =============================================================================
 
-function init() {
+async function init() {
     console.log('[Airdrop] Initializing...');
     setupCodeInput();
 
-    // Show connecting banner
-    var banner = document.getElementById('ad-conn-banner');
-    if (banner) {
-        banner.style.display = '';
-        banner.textContent = 'Connecting to wallet...';
-    }
+    // Load shader FIRST before connecting (matches Fuddle pattern)
+    await loadShader();
 
     connector = new BeamDappConnector({
         appName: 'Airdrop',
         apiVersion: 'current',
         autoReconnect: true,
-        showLoader: false,
         debug: true
     });
 
@@ -1763,10 +1735,16 @@ function init() {
         adOnDisconnected();
     });
 
-    connector.connect().catch(function(e) {
+    connector.on('error', function(err) {
+        console.error('[Airdrop] Connection error:', err);
+    });
+
+    try {
+        await connector.connect();
+    } catch(e) {
         console.error('[Airdrop] Connection failed:', e);
         adOnDisconnected();
-    });
+    }
 }
 
 document.addEventListener('DOMContentLoaded', init);
