@@ -1,16 +1,101 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" style="stop-color:#0a0e17"/>
-      <stop offset="100%" style="stop-color:#111827"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f1729"/>
+      <stop offset="100%" stop-color="#080c15"/>
     </linearGradient>
+    <linearGradient id="canopy1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2ee8b0"/>
+      <stop offset="100%" stop-color="#1a9e78"/>
+    </linearGradient>
+    <linearGradient id="canopy2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00d4ff"/>
+      <stop offset="100%" stop-color="#0098cc"/>
+    </linearGradient>
+    <linearGradient id="canopy3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#25c2a0"/>
+      <stop offset="100%" stop-color="#178a6e"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#25c2a0"/>
+      <stop offset="100%" stop-color="#1a8f73"/>
+    </linearGradient>
+    <filter id="glow">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="softglow">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
   </defs>
-  <rect width="128" height="128" rx="24" fill="url(#bg)"/>
-  <g transform="translate(64,58)" fill="none" stroke="#25c2a0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M0,-28 L-20,0 L-8,0 L-8,20 L8,20 L8,0 L20,0 Z" fill="rgba(37,194,160,0.15)"/>
-    <circle cx="-18" cy="10" r="4" fill="#00d4ff" stroke="none" opacity="0.7"/>
-    <circle cx="18" cy="10" r="4" fill="#00d4ff" stroke="none" opacity="0.7"/>
-    <circle cx="0" cy="24" r="4" fill="#00d4ff" stroke="none" opacity="0.7"/>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+
+  <!-- Subtle radial glow behind canopy -->
+  <circle cx="256" cy="190" r="160" fill="rgba(37,194,160,0.06)"/>
+
+  <!-- Parachute canopy - 5 panels -->
+  <g filter="url(#softglow)">
+    <!-- Panel 1 (far left) -->
+    <path d="M108 230 Q108 120 180 80 L192 230 Z" fill="url(#canopy2)" opacity="0.85"/>
+    <!-- Panel 2 -->
+    <path d="M180 80 Q230 55 256 50 L224 230 Z" fill="url(#canopy1)"/>
+    <!-- Panel 3 (center) -->
+    <path d="M256 50 Q282 55 332 80 L288 230 Z" fill="url(#canopy3)"/>
+    <!-- Panel 4 -->
+    <path d="M332 80 Q404 120 404 230 L320 230 Z" fill="url(#canopy2)" opacity="0.85"/>
+    <!-- Panel 5 (left fill) -->
+    <path d="M192 230 L224 230 L256 50 L180 80 Z" fill="url(#canopy3)" opacity="0.7"/>
+    <!-- Panel 6 (right fill) -->
+    <path d="M288 230 L320 230 L332 80 L256 50 Z" fill="url(#canopy1)" opacity="0.7"/>
   </g>
-  <text x="64" y="105" text-anchor="middle" fill="#94a3b8" font-family="sans-serif" font-size="13" font-weight="600">AIRDROP</text>
+
+  <!-- Canopy bottom rim -->
+  <path d="M108 230 Q180 260 256 250 Q332 260 404 230" fill="none" stroke="#2ee8b0" stroke-width="3" opacity="0.6"/>
+
+  <!-- Suspension lines -->
+  <g stroke="#94a3b8" stroke-width="1.5" opacity="0.5">
+    <line x1="120" y1="230" x2="224" y2="355"/>
+    <line x1="192" y1="235" x2="232" y2="355"/>
+    <line x1="256" y1="250" x2="256" y2="355"/>
+    <line x1="320" y1="235" x2="280" y2="355"/>
+    <line x1="392" y1="230" x2="288" y2="355"/>
+  </g>
+
+  <!-- Gift box -->
+  <g filter="url(#glow)">
+    <!-- Box body -->
+    <rect x="214" y="355" width="84" height="68" rx="8" fill="url(#box)"/>
+    <!-- Box lid -->
+    <rect x="208" y="348" width="96" height="20" rx="6" fill="#2ee8b0"/>
+    <!-- Ribbon vertical -->
+    <rect x="250" y="348" width="12" height="75" rx="2" fill="#0f1729" opacity="0.3"/>
+    <!-- Ribbon horizontal -->
+    <rect x="208" y="380" width="96" height="12" rx="2" fill="#0f1729" opacity="0.3"/>
+    <!-- Bow -->
+    <ellipse cx="248" cy="344" rx="14" ry="10" fill="#00d4ff" opacity="0.8"/>
+    <ellipse cx="268" cy="344" rx="14" ry="10" fill="#00d4ff" opacity="0.8"/>
+    <circle cx="256" cy="346" r="5" fill="#2ee8b0"/>
+  </g>
+
+  <!-- Sparkles -->
+  <g fill="#00d4ff" opacity="0.6">
+    <circle cx="140" cy="160" r="3"/>
+    <circle cx="380" cy="140" r="2.5"/>
+    <circle cx="420" cy="200" r="2"/>
+    <circle cx="100" cy="280" r="2"/>
+    <circle cx="400" cy="300" r="2.5"/>
+    <circle cx="170" cy="100" r="2"/>
+    <circle cx="350" cy="90" r="1.8"/>
+  </g>
+
+  <!-- Small floating tokens/coins -->
+  <g opacity="0.4">
+    <circle cx="150" cy="320" r="8" fill="none" stroke="#25c2a0" stroke-width="1.5"/>
+    <circle cx="370" cy="280" r="6" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+    <circle cx="130" cy="200" r="5" fill="none" stroke="#25c2a0" stroke-width="1.2"/>
+    <circle cx="390" cy="170" r="7" fill="none" stroke="#00d4ff" stroke-width="1.2"/>
+  </g>
 </svg>
