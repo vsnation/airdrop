@@ -108,16 +108,14 @@ a:hover { color: var(--text-primary); }
 .ad-logo {
     width: 32px;
     height: 32px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
     display: flex;
     align-items: center;
     justify-content: center;
 }
 .ad-logo svg {
-    width: 18px;
-    height: 18px;
-    fill: #000;
+    width: 28px;
+    height: 28px;
+    fill: var(--accent-primary);
 }
 .ad-title {
     font-size: 22px;
@@ -759,7 +757,7 @@ a:hover { color: var(--text-primary); }
     <div class="ad-header">
         <div class="ad-header-left">
             <div class="ad-logo">
-                <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M12 2C7 2 3 5.5 3 10c0 .6.4 1 1 1h1.5l4.5 8h4l4.5-8H20c.6 0 1-.4 1-1 0-4.5-4-8-9-8z"/><line x1="7" y1="11" x2="10" y2="19" stroke="currentColor" stroke-width="0.5" opacity="0.4"/><line x1="17" y1="11" x2="14" y2="19" stroke="currentColor" stroke-width="0.5" opacity="0.4"/></svg>
             </div>
             <div class="ad-title">Airdrop</div>
         </div>
@@ -860,7 +858,6 @@ a:hover { color: var(--text-primary); }
 // =============================================================================
 
 var AIRDROP_CID = '00c0dc81e42908805d8beeb05f08eab0445e1793813fa10f37bafed6795d5ef9';
-var BEAM_DECIMALS = 8;
 var GROTH_PER_BEAM = 100000000;
 
 var KNOWN_ASSETS = {
@@ -918,7 +915,7 @@ async function adCall(args) {
     return result || {};
 }
 
-// Transaction call — dry run then confirm via processInvokeData
+// Transaction call — dry run then confirm via processInvokeData, then poll status
 async function adTx(args) {
     if (!connector || !connector.isConnected()) throw new Error('Wallet not connected');
     if (!shaderBytes) throw new Error('Shader not loaded');
@@ -935,10 +932,41 @@ async function adTx(args) {
     if (result && result.raw_data) {
         var txResult = await connector.processInvokeData(result.raw_data);
         if (txResult && txResult.error) throw new Error(txResult.error.message || JSON.stringify(txResult.error));
-        return { success: true, txid: txResult ? txResult.txid : null };
+        var txid = txResult ? txResult.txid : null;
+        // Poll TX status until completed or failed
+        if (txid) {
+            var finalStatus = await adPollTxStatus(txid);
+            if (finalStatus === 'failed') throw new Error('Transaction failed on-chain');
+            if (finalStatus === 'cancelled') throw new Error('Transaction cancelled');
+        }
+        return { success: true, txid: txid };
     }
     if (result && result.error) throw new Error(result.error.message || JSON.stringify(result.error));
     return { success: true };
+}
+
+// Poll transaction status until it completes or fails (max 2 minutes)
+async function adPollTxStatus(txid, maxAttempts) {
+    if (!maxAttempts) maxAttempts = 24;
+    for (var i = 0; i < maxAttempts; i++) {
+        await new Promise(function(r) { setTimeout(r, 5000); });
+        try {
+            var txList = await connector.getTxList();
+            if (txList && Array.isArray(txList)) {
+                for (var j = 0; j < txList.length; j++) {
+                    var tx = txList[j];
+                    if (tx.txId === txid) {
+                        // status: 0=pending, 1=in_progress, 2=pending_ext_confirm, 3=completed, 4=failed, 5=cancelled
+                        if (tx.status === 3) return 'completed';
+                        if (tx.status === 4) return 'failed';
+                        if (tx.status === 5) return 'cancelled';
+                        break; // still in progress, keep polling
+                    }
+                }
+            }
+        } catch(e) { /* network error, retry */ }
+    }
+    return 'timeout'; // treat timeout as success (TX may still be processing)
 }
 
 // =============================================================================
