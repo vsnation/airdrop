@@ -987,6 +987,12 @@ var lastCheckedVoucher = null;
 var walletBalances = {};
 var walletBalancesKnown = false;
 
+// A BVM contract call costs far more than a plain transfer. Measured against
+// BEAM's live Faucet from a zero-balance wallet: unlocking 0.01 still left it
+// "Missing 0.001", unlocking 0.03 completed and left 0.019 - so 0.011 BEAM.
+// A floor, not an exact quote; the wallet computes the real fee when it builds.
+var CONTRACT_CALL_FEE_GROTH = 1100000;
+
 // Guards every path that spends money. Both create and claim await something
 // before disabling their button, so a second click lands in that gap and pays
 // twice. The flag is set before the first await, not after.
@@ -1606,6 +1612,10 @@ function adUpdateCost() {
         + '<span class="ad-cost-value">' + adFormatAmount(totalValue, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
         + '<div class="ad-cost-row"><span class="ad-cost-label">Creation fee (1%)</span>'
         + '<span class="ad-cost-value">' + adFormatAmount(fee, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
+        // Quoting only the asset understates what this costs: a contract call is
+        // paid for in BEAM regardless of which asset is being given away.
+        + '<div class="ad-cost-row"><span class="ad-cost-label">Network fee (approx)</span>'
+        + '<span class="ad-cost-value">' + adFormatAmount(CONTRACT_CALL_FEE_GROTH, 8) + ' BEAM</span></div>'
         + '<div class="ad-cost-row total"><span class="ad-cost-label">Total Cost</span>'
         + '<span class="ad-cost-value">' + adFormatAmount(totalCost, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
         + (short ? '<div class="ad-cost-row"><span class="ad-cost-label" style="color:var(--error);">Insufficient balance</span></div>' : '')
@@ -1641,6 +1651,22 @@ async function adCreateBatch() {
         adToast('Insufficient balance: need ' + adFormatAmount(totalCost, decimals) + ' ' + symbol
                 + ' (incl. 1% fee), have ' + adFormatAmount(walletBalances[assetId], decimals) + ' ' + symbol, 'error');
         return;
+    }
+    // Enough of the giveaway asset is not enough: the call itself is paid in
+    // BEAM. Without this, a wallet full of FOMO and empty of BEAM passes every
+    // check here and then fails at the node with "Not enough inputs".
+    if (walletBalancesKnown && walletBalances[0] !== undefined) {
+        var beamNeeded = (assetId === 0 ? totalCost : 0) + CONTRACT_CALL_FEE_GROTH;
+        if (walletBalances[0] < beamNeeded) {
+            adToast(assetId === 0
+                ? 'Insufficient BEAM: need ' + adFormatAmount(beamNeeded, 8)
+                  + ' (incl. 1% fee and about ' + adFormatAmount(CONTRACT_CALL_FEE_GROTH, 8)
+                  + ' network fee), have ' + adFormatAmount(walletBalances[0], 8)
+                : 'You have enough ' + symbol + ', but a contract call is paid in BEAM. Need about '
+                  + adFormatAmount(CONTRACT_CALL_FEE_GROTH, 8) + ' BEAM, have '
+                  + adFormatAmount(walletBalances[0], 8), 'error');
+            return;
+        }
     }
 
     var btnCreate = document.getElementById('btn-create');
