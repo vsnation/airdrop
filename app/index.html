@@ -981,7 +981,11 @@ var connector = null;
 var shaderBytes = null;
 var isConnected = false;
 var lastCheckedVoucher = null;
-var walletBalances = {};   // assetId -> available groth
+// assetId -> available groth. Balances are a courtesy, never a gate: the dApp
+// API blocks wallet_status below v6.1 and hides per-asset totals when
+// confidential assets are off, so a dApp cannot assume it can read them.
+var walletBalances = {};
+var walletBalancesKnown = false;
 
 // Guards every path that spends money. Both create and claim await something
 // before disabling their button, so a second click lands in that gap and pays
@@ -1365,13 +1369,21 @@ function adParseMetadata(metaStr) {
 async function adLoadBalances() {
     try {
         var status = await connector.getWalletStatus();
-        walletBalances = {};
-        if (status && status.totals) {
+        if (status && status.totals && status.totals.length) {
+            walletBalances = {};
             for (var i = 0; i < status.totals.length; i++) {
                 walletBalances[status.totals[i].asset_id] = status.totals[i].available || 0;
             }
+            walletBalancesKnown = true;
+        } else if (status && status.available !== undefined) {
+            // wallet_status without per-asset totals still tells us about BEAM
+            walletBalances = { 0: status.available };
+            walletBalancesKnown = true;
         }
-    } catch (e) { /* balance display is best-effort */ }
+    } catch (e) {
+        // Blocked by the host wallet — carry on without balances
+        console.log('[Airdrop] balances unavailable:', e.message || e);
+    }
     adUpdateBalanceLine();
 }
 
@@ -1402,8 +1414,12 @@ function adUpdateBalanceLine() {
     var el = document.getElementById('create-balance');
     if (!el) return;
     var aid = adGetSelectedAssetId();
-    if (aid < 0) { el.textContent = ''; return; }
-    var bal = walletBalances[aid] || 0;
+    if (aid < 0 || !walletBalancesKnown || walletBalances[aid] === undefined) {
+        el.textContent = '';
+        el.classList.remove('low');
+        return;
+    }
+    var bal = walletBalances[aid];
     el.textContent = 'Balance: ' + adFormatAmount(bal, adGetAssetDecimals(aid)) + ' ' + adGetAssetSymbol(aid);
     el.classList.toggle('low', bal === 0);
 }
@@ -1581,7 +1597,7 @@ function adUpdateCost() {
     var totalValue = valueGroth * count;
     var fee = adCalcFee(totalValue);
     var totalCost = totalValue + fee;
-    var balance = walletBalances[assetId];
+    var balance = walletBalancesKnown ? walletBalances[assetId] : undefined;
     var short = (balance !== undefined) && (balance < totalCost);
 
     costEl.style.display = '';
@@ -1616,11 +1632,14 @@ async function adCreateBatch() {
     var totalCost = totalValue + adCalcFee(totalValue);
     var symbol = adGetAssetSymbol(assetId);
 
+    // Advisory only. If the host wallet will not tell us the balance, let the
+    // transaction go out and let the wallet reject it — refusing here would
+    // make the dApp unusable on every wallet that blocks wallet_status.
     await adLoadBalances();
-    var balance = walletBalances[assetId] || 0;
-    if (balance < totalCost) {
+    if (walletBalancesKnown && walletBalances[assetId] !== undefined
+            && walletBalances[assetId] < totalCost) {
         adToast('Insufficient balance: need ' + adFormatAmount(totalCost, decimals) + ' ' + symbol
-                + ' (incl. 1% fee), have ' + adFormatAmount(balance, decimals) + ' ' + symbol, 'error');
+                + ' (incl. 1% fee), have ' + adFormatAmount(walletBalances[assetId], decimals) + ' ' + symbol, 'error');
         return;
     }
 
