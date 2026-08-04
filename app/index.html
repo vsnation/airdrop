@@ -740,6 +740,96 @@ a:hover { color: var(--text-primary); }
     fill: var(--accent-primary);
 }
 
+/* ===== Contract bar ===== */
+.ad-contract-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    padding-bottom: 10px;
+}
+.ad-contract-bar > * + * { margin-left: 6px; }
+
+/* ===== Inline spinner (buttons) ===== */
+.ad-spinner {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    border-top-color: currentColor;
+    border-radius: 50%;
+    animation: adSpin 0.7s linear infinite;
+    margin-right: 7px;
+    vertical-align: -2px;
+}
+
+/* ===== Balance line ===== */
+.ad-balance {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 6px;
+}
+.ad-balance.low { color: var(--warning); }
+
+/* ===== Saved codes ===== */
+.ad-saved-batch {
+    background: var(--glass);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    margin-bottom: 12px;
+    animation: adFadeIn var(--transition-slow);
+}
+.ad-saved-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.ad-saved-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.ad-saved-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+.ad-saved-warn {
+    font-size: 12px;
+    color: var(--error);
+    background: var(--error-dim);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+.ad-badge {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 3px 8px;
+    border-radius: 20px;
+}
+.ad-badge.ok { background: var(--success-dim); color: var(--success); }
+.ad-badge.wait { background: var(--warning-dim); color: var(--warning); }
+.ad-badge.bad { background: var(--error-dim); color: var(--error); }
+.ad-code-status {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-left: auto;
+    margin-right: 10px;
+}
+.ad-code-status.ok { color: var(--success); }
+.ad-code-status.wait { color: var(--warning); }
+.ad-code-status.bad { color: var(--error); }
+.ad-code-status.claimed { color: var(--text-muted); }
+
 /* ===== Responsive ===== */
 @media (max-width: 480px) {
     .ad-container { padding: 0 12px 60px; }
@@ -763,6 +853,9 @@ a:hover { color: var(--text-primary); }
         </div>
         <div id="ad-conn-dot" class="ad-conn-dot" title="Wallet disconnected"></div>
     </div>
+
+    <!-- Contract -->
+    <div class="ad-contract-bar"><span>Contract</span><span id="ad-contract-id"></span></div>
 
     <!-- Connection Banner -->
     <div id="ad-conn-banner" class="ad-conn-banner" style="display:none;">
@@ -813,8 +906,9 @@ a:hover { color: var(--text-primary); }
                     <option value="custom">Custom Asset ID...</option>
                 </select>
                 <div id="custom-asset-row" class="ad-custom-asset-row">
-                    <input type="number" id="custom-asset-id" class="ad-input" placeholder="Enter asset ID" min="0" style="margin-top:8px;">
+                    <input type="number" id="custom-asset-id" class="ad-input" placeholder="Enter asset ID" min="0" style="margin-top:8px;" oninput="adUpdateBalanceLine();adUpdateCost()">
                 </div>
+                <div id="create-balance" class="ad-balance"></div>
             </div>
             <div class="ad-input-group">
                 <label class="ad-label">Number of Vouchers</label>
@@ -828,8 +922,20 @@ a:hover { color: var(--text-primary); }
             <div style="margin-top:14px;">
                 <button id="btn-create" class="ad-btn ad-btn-primary" onclick="adCreateBatch()" disabled>Create Batch</button>
             </div>
-            <div id="create-result"></div>
         </div>
+
+
+        <!-- Saved Voucher Codes -->
+        <div class="ad-section-title" id="saved-codes-section">
+            <svg viewBox="0 0 24 24"><path d="M17 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V7l-4-4zm-5 16a3 3 0 110-6 3 3 0 010 6zm3-10H6V5h9v4z"/></svg>
+            <span>My Voucher Codes</span>
+            <button id="btn-refresh-codes" class="ad-btn ad-btn-sm ad-btn-secondary" onclick="adRefreshSavedStatuses()" style="margin-left:auto;">Refresh Status</button>
+        </div>
+        <div class="ad-saved-warn" style="color:var(--text-secondary);background:var(--glass);">
+            Codes are stored only in this browser profile. The blockchain keeps hashes,
+            not codes &mdash; back them up before clearing your wallet data.
+        </div>
+        <div id="saved-codes-list"></div>
 
         <!-- My Batches -->
         <div class="ad-section-title">
@@ -857,8 +963,13 @@ a:hover { color: var(--text-primary); }
 // Airdrop dApp - BEAM Desktop Wallet
 // =============================================================================
 
-var AIRDROP_CID = '00c0dc81e42908805d8beeb05f08eab0445e1793813fa10f37bafed6795d5ef9';
-var GROTH_PER_BEAM = 100000000;
+// Live Airdrop contract. Must match the ABI of shaders/airdrop_app.wasm.
+var AIRDROP_CID = '8737e0d39575d7015fdea259fa091e41fc293e6c3d54e80d529033c349b5b18e';
+var AD_DECIMALS = 8;
+
+// Voucher codes only ever live on this machine — the chain stores hashes.
+// Losing them means the vouchers can only be recovered by cancelling the batch.
+var AD_STORAGE_KEY = 'beam_airdrop_codes_v1';
 
 var KNOWN_ASSETS = {
     0:   { symbol: 'BEAM',  name: 'BEAM',  decimals: 8 },
@@ -869,10 +980,13 @@ var KNOWN_ASSETS = {
 var connector = null;
 var shaderBytes = null;
 var isConnected = false;
-
-// State for created codes (maps batchIndex -> array of codes)
-var createdCodes = {};
 var lastCheckedVoucher = null;
+var walletBalances = {};   // assetId -> available groth
+
+// Guards every path that spends money. Both create and claim await something
+// before disabling their button, so a second click lands in that gap and pays
+// twice. The flag is set before the first await, not after.
+var adTxInFlight = false;
 
 // =============================================================================
 // Shader Loading
@@ -881,7 +995,7 @@ var lastCheckedVoucher = null;
 function loadShader() {
     return fetch('shaders/airdrop_app.wasm')
         .then(function(resp) {
-            if (!resp.ok) throw new Error('Failed to fetch shader');
+            if (!resp.ok) throw new Error('Failed to fetch shader (HTTP ' + resp.status + ')');
             return resp.arrayBuffer();
         })
         .then(function(buf) {
@@ -894,79 +1008,78 @@ function loadShader() {
 // Contract Calls
 // =============================================================================
 
-// View call — read-only, returns parsed output
+// BeamDappConnector.invokeContract already JSON-parses the shader output and
+// re-attaches raw_data/txid, so `result` here is the parsed document.
 async function adCall(args) {
     if (!connector || !connector.isConnected()) throw new Error('Wallet not connected');
     if (!shaderBytes) throw new Error('Shader not loaded');
 
     var result = await connector.invokeContract(args, shaderBytes, false);
-    if (result && result.output) {
-        try {
-            var parsed = JSON.parse(result.output);
-            if (parsed.error) throw new Error(parsed.error);
-            if (result.raw_data) parsed.raw_data = result.raw_data;
-            if (result.txid) parsed.txid = result.txid;
-            return parsed;
-        } catch (e) {
-            if (e.message && e.message !== result.output) throw e;
-        }
+    if (result && result.error) {
+        throw new Error(result.error.message || String(result.error));
     }
-    if (result && result.error) throw new Error(result.error.message || JSON.stringify(result.error));
     return result || {};
 }
 
-// Transaction call — dry run then confirm via processInvokeData, then poll status
-async function adTx(args) {
-    if (!connector || !connector.isConnected()) throw new Error('Wallet not connected');
-    if (!shaderBytes) throw new Error('Shader not loaded');
+// Build the transaction, hand it to the wallet for signing, then wait for it.
+async function adTx(args, onStatus) {
+    var result = await adCall(args);
 
-    var result = await connector.invokeContract(args, shaderBytes, false);
-    if (result && result.output) {
-        try {
-            var parsed = JSON.parse(result.output);
-            if (parsed.error) throw new Error(parsed.error);
-        } catch (e) {
-            if (e.message) throw e;
-        }
+    if (!result.raw_data) {
+        throw new Error('Wallet returned no transaction data');
     }
-    if (result && result.raw_data) {
-        var txResult = await connector.processInvokeData(result.raw_data);
-        if (txResult && txResult.error) throw new Error(txResult.error.message || JSON.stringify(txResult.error));
-        var txid = txResult ? txResult.txid : null;
-        // Poll TX status until completed or failed
-        if (txid) {
-            var finalStatus = await adPollTxStatus(txid);
-            if (finalStatus === 'failed') throw new Error('Transaction failed on-chain');
-            if (finalStatus === 'cancelled') throw new Error('Transaction cancelled');
-        }
-        return { success: true, txid: txid };
+
+    if (onStatus) onStatus('signing', null);
+    var txResult = await connector.processInvokeData(result.raw_data);
+    if (txResult && txResult.error) {
+        throw new Error(txResult.error.message || JSON.stringify(txResult.error));
     }
-    if (result && result.error) throw new Error(result.error.message || JSON.stringify(result.error));
-    return { success: true };
+
+    var txid = txResult ? (txResult.txid || txResult.txId) : null;
+    if (onStatus) onStatus('submitted', txid);
+    if (!txid) return { success: true, txid: null, status: 'unknown' };
+
+    var status = await adPollTxStatus(txid, 60, onStatus);
+    if (status === 'failed') throw new Error('Transaction failed on-chain');
+    if (status === 'cancelled') throw new Error('Transaction was cancelled');
+    return { success: true, txid: txid, status: status };
 }
 
-// Poll transaction status until it completes or fails (max 2 minutes)
-async function adPollTxStatus(txid, maxAttempts) {
-    if (!maxAttempts) maxAttempts = 24;
+// tx_list status codes: 0 pending, 1 in progress, 2 cancelled, 3 completed,
+// 4 failed, 5 registering, 6 self-sent completed.
+function adTxStatusName(code) {
+    if (code === 3 || code === 6) return 'completed';
+    if (code === 4) return 'failed';
+    if (code === 2) return 'cancelled';
+    return 'pending';
+}
+
+// tx_status looks a single transaction up by id; tx_list ordering is not
+// guaranteed, so scanning it can miss a freshly created transaction.
+async function adFetchTxStatus(txid) {
+    try {
+        var tx = await connector.callApi('tx_status', { txId: txid });
+        if (tx && tx.status !== undefined) return adTxStatusName(tx.status);
+    } catch (e) { /* fall through to tx_list */ }
+    try {
+        var txList = await connector.getTxList();
+        for (var j = 0; j < (txList || []).length; j++) {
+            if (txList[j].txId === txid) return adTxStatusName(txList[j].status);
+        }
+    } catch (e) { /* transient */ }
+    return null;
+}
+
+async function adPollTxStatus(txid, maxAttempts, onStatus) {
+    // Blocks are usually ~1 minute but the gap is irregular; give it 5.
+    if (!maxAttempts) maxAttempts = 60;
     for (var i = 0; i < maxAttempts; i++) {
         await new Promise(function(r) { setTimeout(r, 5000); });
-        try {
-            var txList = await connector.getTxList();
-            if (txList && Array.isArray(txList)) {
-                for (var j = 0; j < txList.length; j++) {
-                    var tx = txList[j];
-                    if (tx.txId === txid) {
-                        // status: 0=pending, 1=in_progress, 2=pending_ext_confirm, 3=completed, 4=failed, 5=cancelled
-                        if (tx.status === 3) return 'completed';
-                        if (tx.status === 4) return 'failed';
-                        if (tx.status === 5) return 'cancelled';
-                        break; // still in progress, keep polling
-                    }
-                }
-            }
-        } catch(e) { /* network error, retry */ }
+        var name = await adFetchTxStatus(txid);
+        if (name && name !== 'pending') return name;
+        if (onStatus) onStatus('waiting', txid, (i + 1) * 5);
     }
-    return 'timeout'; // treat timeout as success (TX may still be processing)
+    return 'pending';
 }
 
 // =============================================================================
@@ -974,57 +1087,48 @@ async function adPollTxStatus(txid, maxAttempts) {
 // =============================================================================
 
 function adFormatAmount(groth, decimals) {
-    if (decimals === undefined) decimals = BEAM_DECIMALS;
-    if (!groth && groth !== 0) return '0';
+    if (decimals === undefined || decimals === null) decimals = AD_DECIMALS;
+    if (groth === undefined || groth === null || groth === '') return '0';
     var val = Number(groth);
-    var divisor = Math.pow(10, decimals);
-    var result = val / divisor;
-    // Remove trailing zeros but keep at least 1 decimal for small amounts
-    var str = result.toFixed(decimals);
-    // Strip trailing zeros
-    str = str.replace(/\.?0+$/, '');
+    if (!isFinite(val)) return '0';
+    var str = (val / Math.pow(10, decimals)).toFixed(decimals);
+    if (str.indexOf('.') >= 0) str = str.replace(/0+$/, '').replace(/\.$/, '');
     if (str === '' || str === '-') str = '0';
     return str;
 }
 
 function adParseAmount(str, decimals) {
-    if (decimals === undefined) decimals = BEAM_DECIMALS;
+    if (decimals === undefined || decimals === null) decimals = AD_DECIMALS;
     var val = parseFloat(str);
     if (isNaN(val) || val <= 0) return 0;
     return Math.round(val * Math.pow(10, decimals));
 }
 
-function adGetAssetSymbol(aid) {
-    var a = KNOWN_ASSETS[aid];
-    return a ? a.symbol : ('#' + aid);
+function adGetAsset(aid) {
+    return KNOWN_ASSETS[aid] || { symbol: '#' + aid, name: 'Asset ' + aid, decimals: 8 };
 }
 
-function adGetAssetDecimals(aid) {
-    var a = KNOWN_ASSETS[aid];
-    return a ? a.decimals : 8;
-}
+function adGetAssetSymbol(aid) { return adGetAsset(aid).symbol; }
+function adGetAssetDecimals(aid) { return adGetAsset(aid).decimals; }
 
+// Excludes I, O, 0 and 1 — codes get read off screens and retyped by hand.
 function generateCode() {
-    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     var parts = [];
     for (var p = 0; p < 4; p++) {
         var part = '';
-        for (var i = 0; i < 4; i++) {
-            var idx = Math.floor(Math.random() * chars.length);
-            part += chars.charAt(idx);
-        }
+        for (var i = 0; i < 4; i++) part += chars.charAt(Math.floor(Math.random() * chars.length));
         parts.push(part);
     }
     return parts.join('-');
 }
 
 function normalizeCode(code) {
-    return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 function sha256(data) {
-    var encoder = new TextEncoder();
-    var buffer = encoder.encode(data);
+    var buffer = new TextEncoder().encode(data);
     return crypto.subtle.digest('SHA-256', buffer).then(function(hashBuf) {
         return new Uint8Array(hashBuf);
     });
@@ -1041,23 +1145,18 @@ function bytesToHex(bytes) {
 }
 
 function uint64ToLE(val) {
-    // Encode uint64 as 8 bytes little-endian
     var bytes = new Uint8Array(8);
     var lo = val >>> 0;
     var hi = Math.floor(val / 4294967296) >>> 0;
-    bytes[0] = lo & 0xff;
-    bytes[1] = (lo >> 8) & 0xff;
-    bytes[2] = (lo >> 16) & 0xff;
-    bytes[3] = (lo >> 24) & 0xff;
-    bytes[4] = hi & 0xff;
-    bytes[5] = (hi >> 8) & 0xff;
-    bytes[6] = (hi >> 16) & 0xff;
-    bytes[7] = (hi >> 24) & 0xff;
+    bytes[0] = lo & 0xff;         bytes[1] = (lo >> 8) & 0xff;
+    bytes[2] = (lo >> 16) & 0xff; bytes[3] = (lo >> 24) & 0xff;
+    bytes[4] = hi & 0xff;         bytes[5] = (hi >> 8) & 0xff;
+    bytes[6] = (hi >> 16) & 0xff; bytes[7] = (hi >> 24) & 0xff;
     return bytes;
 }
 
 function formatCodeInput(input) {
-    var raw = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    var raw = normalizeCode(input.value);
     var formatted = '';
     for (var i = 0; i < raw.length && i < 16; i++) {
         if (i > 0 && i % 4 === 0) formatted += '-';
@@ -1066,23 +1165,49 @@ function formatCodeInput(input) {
     input.value = formatted;
 }
 
+function escapeHtml(str) {
+    var div = document.createElement('div');
+    div.appendChild(document.createTextNode(String(str === undefined || str === null ? '' : str)));
+    return div.innerHTML;
+}
+
+function adCopyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(function() { return adCopyFallback(text); });
+    }
+    return adCopyFallback(text);
+}
+
+// QT WebEngine does not always expose the async clipboard API.
+function adCopyFallback(text) {
+    return new Promise(function(resolve, reject) {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        ok ? resolve() : reject(new Error('Copy not supported'));
+    });
+}
+
 // =============================================================================
 // Toast Notifications
 // =============================================================================
 
 function adToast(msg, type) {
     var t = document.createElement('div');
-    t.className = 'ad-toast';
-    if (type) t.className += ' ' + type;
+    t.className = 'ad-toast' + (type ? ' ' + type : '');
     t.textContent = msg;
     document.body.appendChild(t);
-    requestAnimationFrame(function() {
-        t.classList.add('visible');
-    });
+    requestAnimationFrame(function() { t.classList.add('visible'); });
     setTimeout(function() {
         t.classList.remove('visible');
         setTimeout(function() { t.remove(); }, 300);
-    }, 2800);
+    }, 3200);
 }
 
 // =============================================================================
@@ -1096,9 +1221,40 @@ function adShowLoading(text) {
     if (el) el.classList.add('active');
 }
 
+function adSetLoadingText(text) {
+    var txt = document.getElementById('ad-loading-text');
+    if (txt) txt.textContent = text;
+}
+
 function adHideLoading() {
     var el = document.getElementById('ad-loading');
     if (el) el.classList.remove('active');
+}
+
+// =============================================================================
+// Local Code Storage
+// =============================================================================
+
+function adGetStore() {
+    try {
+        var all = JSON.parse(localStorage.getItem(AD_STORAGE_KEY) || '{}');
+        return all[AIRDROP_CID] || {};
+    } catch (e) { return {}; }
+}
+
+function adSetStore(batches) {
+    var all = {};
+    try { all = JSON.parse(localStorage.getItem(AD_STORAGE_KEY) || '{}'); } catch (e) { all = {}; }
+    all[AIRDROP_CID] = batches;
+    try {
+        localStorage.setItem(AD_STORAGE_KEY, JSON.stringify(all));
+    } catch (e) {
+        adToast('Could not save codes locally — copy them now!', 'error');
+    }
+}
+
+function adStoreKeys() {
+    return Object.keys(adGetStore()).sort().reverse();
 }
 
 // =============================================================================
@@ -1108,24 +1264,15 @@ function adHideLoading() {
 function adSwitchTab(tabName) {
     var tabs = document.querySelectorAll('.ad-tab');
     for (var i = 0; i < tabs.length; i++) {
-        var t = tabs[i];
-        if (t.getAttribute('data-tab') === tabName) {
-            t.classList.add('active');
-        } else {
-            t.classList.remove('active');
-        }
+        tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === tabName);
     }
     var panels = document.querySelectorAll('.ad-panel');
     for (var j = 0; j < panels.length; j++) {
-        var p = panels[j];
-        if (p.id === 'panel-' + tabName) {
-            p.classList.add('active');
-        } else {
-            p.classList.remove('active');
-        }
+        panels[j].classList.toggle('active', panels[j].id === 'panel-' + tabName);
     }
-    if (tabName === 'manage' && isConnected) {
-        adLoadMyBatches();
+    if (tabName === 'manage') {
+        adRenderSavedCodes();
+        if (isConnected) adLoadMyBatches();
     }
 }
 
@@ -1135,29 +1282,130 @@ function adSwitchTab(tabName) {
 
 function adLoadStats() {
     if (!isConnected) return;
-    var args = 'role=manager,action=view_stats,cid=' + AIRDROP_CID;
-    adCall(args).then(function(data) {
-        var stats = data.stats || data;
-        adRenderStats(stats);
+    adCall('role=manager,action=view_stats,cid=' + AIRDROP_CID).then(function(data) {
+        adRenderStats(data.stats || data);
     }).catch(function(e) {
         console.error('[Airdrop] Failed to load stats:', e);
+        adShowContractError(e);
     });
 }
 
 function adRenderStats(s) {
     var el = document.getElementById('ad-stats');
     if (!el) return;
-    el.style.display = 'flex';
-    var totalBatches = s.total_batches || 0;
     var totalVouchers = s.total_vouchers || 0;
     var totalRedeemed = s.total_redeemed || 0;
     var available = s.available_vouchers !== undefined ? s.available_vouchers : (totalVouchers - totalRedeemed);
 
+    el.style.display = 'flex';
     el.innerHTML = ''
-        + '<div class="ad-stat-pill"><span class="stat-label">Batches</span><span class="stat-value">' + totalBatches + '</span></div>'
+        + '<div class="ad-stat-pill"><span class="stat-label">Batches</span><span class="stat-value">' + (s.total_batches || 0) + '</span></div>'
         + '<div class="ad-stat-pill"><span class="stat-label">Vouchers</span><span class="stat-value">' + totalVouchers + '</span></div>'
         + '<div class="ad-stat-pill"><span class="stat-label">Claimed</span><span class="stat-value">' + totalRedeemed + '</span></div>'
         + '<div class="ad-stat-pill"><span class="stat-label">Available</span><span class="stat-value">' + available + '</span></div>';
+    adClearContractError();
+}
+
+// The contract is only readable through a node that carries contract state.
+function adShowContractError(e) {
+    var banner = document.getElementById('ad-conn-banner');
+    if (!banner) return;
+    var msg = (e && e.message) ? e.message : String(e);
+    banner.style.display = '';
+    banner.textContent = /timed out/i.test(msg)
+        ? 'Cannot reach the Airdrop contract. Your wallet node may still be syncing — try again shortly.'
+        : 'Contract error: ' + msg;
+}
+
+function adClearContractError() {
+    var banner = document.getElementById('ad-conn-banner');
+    if (banner) banner.style.display = 'none';
+}
+
+// =============================================================================
+// Wallet Assets
+// =============================================================================
+
+// Pull symbols/decimals from the wallet so custom assets are not shown as "#42".
+async function adLoadWalletAssets() {
+    try {
+        var list = await connector.callApi('assets_list', { refresh: false });
+        var assets = (list && list.assets) ? list.assets : list;
+        if (assets && assets.length) {
+            for (var i = 0; i < assets.length; i++) {
+                var a = assets[i];
+                var aid = a.asset_id;
+                if (aid === undefined || KNOWN_ASSETS[aid]) continue;
+                var pairs = a.metadata_pairs || adParseMetadata(a.metadata);
+                var ratio = parseInt(pairs.NTH_RATIO, 10);
+                KNOWN_ASSETS[aid] = {
+                    symbol: pairs.UN || pairs.SN || pairs.N || ('#' + aid),
+                    name: pairs.N || ('Asset ' + aid),
+                    decimals: (ratio && ratio > 0) ? Math.round(Math.log10(ratio)) : 8
+                };
+            }
+        }
+    } catch (e) {
+        console.log('[Airdrop] assets_list unavailable:', e.message || e);
+    }
+    await adLoadBalances();
+    adPopulateAssetSelect();
+}
+
+function adParseMetadata(metaStr) {
+    var out = {};
+    if (!metaStr || typeof metaStr !== 'string') return out;
+    metaStr.replace(/^STD:/, '').split(';').forEach(function(pair) {
+        var i = pair.indexOf('=');
+        if (i > 0) out[pair.substring(0, i).trim()] = pair.substring(i + 1).trim();
+    });
+    return out;
+}
+
+async function adLoadBalances() {
+    try {
+        var status = await connector.getWalletStatus();
+        walletBalances = {};
+        if (status && status.totals) {
+            for (var i = 0; i < status.totals.length; i++) {
+                walletBalances[status.totals[i].asset_id] = status.totals[i].available || 0;
+            }
+        }
+    } catch (e) { /* balance display is best-effort */ }
+    adUpdateBalanceLine();
+}
+
+// Keep the three well-known assets pinned, then everything the wallet holds.
+function adPopulateAssetSelect() {
+    var sel = document.getElementById('create-asset');
+    if (!sel) return;
+    var current = sel.value;
+
+    var aids = [0, 174, 7];
+    Object.keys(walletBalances).forEach(function(k) {
+        var aid = parseInt(k, 10);
+        if (walletBalances[aid] > 0 && aids.indexOf(aid) < 0) aids.push(aid);
+    });
+
+    var html = '';
+    for (var i = 0; i < aids.length; i++) {
+        var aid = aids[i];
+        html += '<option value="' + aid + '">' + escapeHtml(adGetAssetSymbol(aid)) + ' (' + aid + ')</option>';
+    }
+    html += '<option value="custom">Custom Asset ID...</option>';
+    sel.innerHTML = html;
+    if (current && sel.querySelector('option[value="' + current + '"]')) sel.value = current;
+    adUpdateBalanceLine();
+}
+
+function adUpdateBalanceLine() {
+    var el = document.getElementById('create-balance');
+    if (!el) return;
+    var aid = adGetSelectedAssetId();
+    if (aid < 0) { el.textContent = ''; return; }
+    var bal = walletBalances[aid] || 0;
+    el.textContent = 'Balance: ' + adFormatAmount(bal, adGetAssetDecimals(aid)) + ' ' + adGetAssetSymbol(aid);
+    el.classList.toggle('low', bal === 0);
 }
 
 // =============================================================================
@@ -1167,15 +1415,11 @@ function adRenderStats(s) {
 function adCheckVoucher() {
     var codeInput = document.getElementById('claim-code');
     var code = (codeInput.value || '').trim();
-    if (!code) {
-        codeInput.classList.add('error');
-        setTimeout(function() { codeInput.classList.remove('error'); }, 600);
-        return;
-    }
-
     var normalized = normalizeCode(code);
     if (normalized.length < 4) {
-        adToast('Code too short', 'error');
+        adToast('Enter a full voucher code', 'error');
+        codeInput.classList.add('error');
+        setTimeout(function() { codeInput.classList.remove('error'); }, 600);
         return;
     }
 
@@ -1185,49 +1429,37 @@ function adCheckVoucher() {
     btnCheck.disabled = true;
     btnCheck.innerHTML = '<div class="ad-spinner"></div>Checking...';
 
-    // Hash the code first, then check on-chain
     sha256(normalized).then(function(hashBytes) {
-        var hashHex = bytesToHex(hashBytes);
-        var args = 'role=user,action=check_voucher,cid=' + AIRDROP_CID + ',hash=' + hashHex;
-        return adCall(args);
+        return adCall('role=user,action=check_voucher,cid=' + AIRDROP_CID + ',hash=' + bytesToHex(hashBytes));
     }).then(function(data) {
         btnCheck.disabled = false;
         btnCheck.innerHTML = 'Check Code';
 
         var v = data.voucher || data;
         lastCheckedVoucher = v;
-        lastCheckedVoucher._code = code;
 
         var assetId = v.asset_id !== undefined ? v.asset_id : 0;
-        var value = v.value || 0;
-        var redeemed = v.redeemed || 0;
         var decimals = adGetAssetDecimals(assetId);
         var symbol = adGetAssetSymbol(assetId);
-        var amountStr = adFormatAmount(value, decimals);
+        var amountStr = adFormatAmount(v.value || 0, decimals);
 
-        if (redeemed) {
+        var info = '<div class="ad-info-box">'
+            + '<div class="ad-info-row"><span class="ad-info-label">Asset</span><span class="ad-info-value">' + escapeHtml(symbol) + ' (' + assetId + ')</span></div>'
+            + '<div class="ad-info-row"><span class="ad-info-label">Value</span><span class="ad-info-value highlight">' + amountStr + ' ' + escapeHtml(symbol) + '</span></div>'
+            + '</div>';
+
+        if (v.redeemed) {
             resultEl.innerHTML = '<div class="ad-voucher-result">'
                 + '<div class="ad-voucher-status redeemed">'
                 + '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>'
-                + '<span>Already Claimed</span>'
-                + '</div>'
-                + '<div class="ad-info-box">'
-                + '<div class="ad-info-row"><span class="ad-info-label">Asset</span><span class="ad-info-value">' + symbol + ' (' + assetId + ')</span></div>'
-                + '<div class="ad-info-row"><span class="ad-info-label">Value</span><span class="ad-info-value">' + amountStr + ' ' + symbol + '</span></div>'
-                + '</div></div>';
+                + '<span>Already Claimed</span></div>' + info + '</div>';
             btnClaim.style.display = 'none';
-            codeInput.classList.remove('success');
-            codeInput.classList.remove('error');
+            codeInput.classList.remove('success', 'error');
         } else {
             resultEl.innerHTML = '<div class="ad-voucher-result">'
                 + '<div class="ad-voucher-status available">'
                 + '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg>'
-                + '<span>Valid - Ready to Claim</span>'
-                + '</div>'
-                + '<div class="ad-info-box">'
-                + '<div class="ad-info-row"><span class="ad-info-label">Asset</span><span class="ad-info-value">' + symbol + ' (' + assetId + ')</span></div>'
-                + '<div class="ad-info-row"><span class="ad-info-label">Value</span><span class="ad-info-value highlight">' + amountStr + ' ' + symbol + '</span></div>'
-                + '</div></div>';
+                + '<span>Valid - Ready to Claim</span></div>' + info + '</div>';
             btnClaim.style.display = '';
             btnClaim.disabled = false;
             codeInput.classList.add('success');
@@ -1236,12 +1468,10 @@ function adCheckVoucher() {
     }).catch(function(e) {
         btnCheck.disabled = false;
         btnCheck.innerHTML = 'Check Code';
-        var errMsg = e.message || String(e);
         resultEl.innerHTML = '<div class="ad-voucher-result">'
             + '<div class="ad-voucher-status not-found">'
             + '<svg viewBox="0 0 24 24"><path d="M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg>'
-            + '<span>' + escapeHtml(errMsg) + '</span>'
-            + '</div></div>';
+            + '<span>' + escapeHtml(e.message || String(e)) + '</span></div></div>';
         btnClaim.style.display = 'none';
         codeInput.classList.add('error');
         codeInput.classList.remove('success');
@@ -1250,43 +1480,55 @@ function adCheckVoucher() {
 }
 
 function adClaimVoucher() {
+    if (adTxInFlight) return;
     var codeInput = document.getElementById('claim-code');
-    var code = (codeInput.value || '').trim();
+    var code = normalizeCode(codeInput.value);
     if (!code) return;
 
     var btnClaim = document.getElementById('btn-claim');
     btnClaim.disabled = true;
+    adTxInFlight = true;
     adShowLoading('Claiming voucher...');
 
-    var args = 'role=user,action=redeem,cid=' + AIRDROP_CID + ',code=' + code;
-    adTx(args).then(function(result) {
+    // The contract re-hashes the preimage on-chain, so it must be the
+    // normalized code (uppercase, no dashes) — never the hash.
+    adTx('role=user,action=redeem,cid=' + AIRDROP_CID + ',code=' + code, function(phase, txid, secs) {
+        if (phase === 'signing') adSetLoadingText('Signing transaction...');
+        if (phase === 'submitted') adSetLoadingText('Submitted, waiting for confirmation...');
+        if (phase === 'waiting') adSetLoadingText('Waiting for confirmation (' + secs + 's)...');
+    }).then(function(res) {
         adHideLoading();
         btnClaim.disabled = false;
-        adToast('Voucher claimed successfully!', 'success');
 
-        // Update result display
-        var resultEl = document.getElementById('claim-result');
-        if (lastCheckedVoucher) {
+        var msg;
+        if (res.status !== 'completed') {
+            // Submitted but not yet in a block — do not claim success.
+            msg = 'Claim submitted. Waiting for confirmation.';
+        } else if (lastCheckedVoucher) {
             var assetId = lastCheckedVoucher.asset_id || 0;
-            var value = lastCheckedVoucher.value || 0;
-            var symbol = adGetAssetSymbol(assetId);
-            var decimals = adGetAssetDecimals(assetId);
-            var amountStr = adFormatAmount(value, decimals);
-            resultEl.innerHTML = '<div class="ad-voucher-result">'
-                + '<div class="ad-voucher-status available" style="background:var(--success-dim);border-color:rgba(16,185,129,0.3);color:var(--success);">'
-                + '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg>'
-                + '<span>Claimed ' + amountStr + ' ' + symbol + '!</span>'
-                + '</div></div>';
+            msg = 'Claimed ' + adFormatAmount(lastCheckedVoucher.value || 0, adGetAssetDecimals(assetId))
+                + ' ' + adGetAssetSymbol(assetId) + '!';
+        } else {
+            msg = 'Voucher claimed!';
         }
+        adToast(msg, res.status === 'completed' ? 'success' : '');
+        document.getElementById('claim-result').innerHTML = '<div class="ad-voucher-result">'
+            + '<div class="ad-voucher-status available" style="background:var(--success-dim);border-color:rgba(16,185,129,0.3);color:var(--success);">'
+            + '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg>'
+            + '<span>' + escapeHtml(msg) + '</span></div></div>';
+
         btnClaim.style.display = 'none';
         codeInput.value = '';
         codeInput.classList.remove('success');
         lastCheckedVoucher = null;
         adLoadStats();
+        adLoadBalances();
     }).catch(function(e) {
         adHideLoading();
         btnClaim.disabled = false;
         adToast('Claim failed: ' + (e.message || e), 'error');
+    }).then(function() {
+        adTxInFlight = false;
     });
 }
 
@@ -1296,41 +1538,40 @@ function adClaimVoucher() {
 
 function adGetSelectedAssetId() {
     var sel = document.getElementById('create-asset');
+    if (!sel) return -1;
     if (sel.value === 'custom') {
-        var customInput = document.getElementById('custom-asset-id');
-        var val = parseInt(customInput.value);
-        return isNaN(val) ? -1 : val;
+        var val = parseInt(document.getElementById('custom-asset-id').value, 10);
+        return isNaN(val) || val < 0 ? -1 : val;
     }
-    return parseInt(sel.value);
+    var v = parseInt(sel.value, 10);
+    return isNaN(v) ? -1 : v;
 }
 
 function adOnAssetChange() {
     var sel = document.getElementById('create-asset');
-    var customRow = document.getElementById('custom-asset-row');
-    if (sel.value === 'custom') {
-        customRow.classList.add('visible');
-    } else {
-        customRow.classList.remove('visible');
-    }
+    document.getElementById('custom-asset-row').classList.toggle('visible', sel.value === 'custom');
+    adUpdateBalanceLine();
     adUpdateCost();
 }
 
+// Mirrors the contract's fee maths exactly: 1%, rounded down, minimum 1 groth.
+function adCalcFee(totalValue) {
+    var fee = Math.floor(totalValue / 100);
+    if (fee === 0 && totalValue > 0) fee = 1;
+    return fee;
+}
+
 function adUpdateCost() {
-    var count = parseInt(document.getElementById('create-count').value) || 0;
+    var count = parseInt(document.getElementById('create-count').value, 10) || 0;
     var valueStr = document.getElementById('create-value').value || '';
     var assetId = adGetSelectedAssetId();
     var costEl = document.getElementById('cost-summary');
     var btnCreate = document.getElementById('btn-create');
 
-    if (count <= 0 || count > 100 || !valueStr || assetId < 0) {
-        costEl.style.display = 'none';
-        btnCreate.disabled = true;
-        return;
-    }
-
-    var decimals = adGetAssetDecimals(assetId);
+    var decimals = assetId >= 0 ? adGetAssetDecimals(assetId) : AD_DECIMALS;
     var valueGroth = adParseAmount(valueStr, decimals);
-    if (valueGroth <= 0) {
+
+    if (count <= 0 || count > 100 || assetId < 0 || valueGroth <= 0) {
         costEl.style.display = 'none';
         btnCreate.disabled = true;
         return;
@@ -1338,184 +1579,333 @@ function adUpdateCost() {
 
     var symbol = adGetAssetSymbol(assetId);
     var totalValue = valueGroth * count;
-    var fee = Math.floor(totalValue / 100); // 1%
-    if (fee === 0 && totalValue > 0) fee = 1;
+    var fee = adCalcFee(totalValue);
     var totalCost = totalValue + fee;
+    var balance = walletBalances[assetId];
+    var short = (balance !== undefined) && (balance < totalCost);
 
     costEl.style.display = '';
     costEl.innerHTML = '<div class="ad-cost-summary">'
-        + '<div class="ad-cost-row"><span class="ad-cost-label">' + count + ' vouchers x ' + valueStr + ' ' + symbol + '</span>'
-        + '<span class="ad-cost-value">' + adFormatAmount(totalValue, decimals) + ' ' + symbol + '</span></div>'
-        + '<div class="ad-cost-row"><span class="ad-cost-label">Fee (1%)</span>'
-        + '<span class="ad-cost-value">' + adFormatAmount(fee, decimals) + ' ' + symbol + '</span></div>'
+        + '<div class="ad-cost-row"><span class="ad-cost-label">' + count + ' vouchers x ' + escapeHtml(valueStr) + ' ' + escapeHtml(symbol) + '</span>'
+        + '<span class="ad-cost-value">' + adFormatAmount(totalValue, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
+        + '<div class="ad-cost-row"><span class="ad-cost-label">Creation fee (1%)</span>'
+        + '<span class="ad-cost-value">' + adFormatAmount(fee, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
         + '<div class="ad-cost-row total"><span class="ad-cost-label">Total Cost</span>'
-        + '<span class="ad-cost-value">' + adFormatAmount(totalCost, decimals) + ' ' + symbol + '</span></div>'
+        + '<span class="ad-cost-value">' + adFormatAmount(totalCost, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
+        + (short ? '<div class="ad-cost-row"><span class="ad-cost-label" style="color:var(--error);">Insufficient balance</span></div>' : '')
         + '</div>';
 
-    btnCreate.disabled = !isConnected;
+    btnCreate.disabled = !isConnected || short;
 }
 
-function adCreateBatch() {
-    var count = parseInt(document.getElementById('create-count').value) || 0;
+async function adCreateBatch() {
+    if (adTxInFlight) return;
+
+    var count = parseInt(document.getElementById('create-count').value, 10) || 0;
     var valueStr = document.getElementById('create-value').value || '';
     var assetId = adGetSelectedAssetId();
 
-    if (count <= 0 || count > 100) {
-        adToast('Voucher count must be 1-100', 'error');
-        return;
-    }
-    if (assetId < 0) {
-        adToast('Please select a valid asset', 'error');
-        return;
-    }
+    if (count <= 0 || count > 100) { adToast('Voucher count must be 1-100', 'error'); return; }
+    if (assetId < 0) { adToast('Select a valid asset', 'error'); return; }
 
     var decimals = adGetAssetDecimals(assetId);
     var valueGroth = adParseAmount(valueStr, decimals);
-    if (valueGroth <= 0) {
-        adToast('Value must be greater than 0', 'error');
+    if (valueGroth <= 0) { adToast('Value must be greater than 0', 'error'); return; }
+
+    var totalValue = valueGroth * count;
+    var totalCost = totalValue + adCalcFee(totalValue);
+    var symbol = adGetAssetSymbol(assetId);
+
+    await adLoadBalances();
+    var balance = walletBalances[assetId] || 0;
+    if (balance < totalCost) {
+        adToast('Insufficient balance: need ' + adFormatAmount(totalCost, decimals) + ' ' + symbol
+                + ' (incl. 1% fee), have ' + adFormatAmount(balance, decimals) + ' ' + symbol, 'error');
         return;
     }
 
     var btnCreate = document.getElementById('btn-create');
     btnCreate.disabled = true;
-    adShowLoading('Creating ' + count + ' vouchers...');
+    adTxInFlight = true;
+    adShowLoading('Generating ' + count + ' codes...');
 
-    // Generate codes and hashes
-    var codes = [];
-    var hashPromises = [];
-    for (var i = 0; i < count; i++) {
-        var code = generateCode();
-        codes.push(code);
-        var norm = normalizeCode(code);
-        hashPromises.push(sha256(norm));
-    }
-
-    Promise.all(hashPromises).then(function(hashes) {
-        // Build the voucher blob: for each voucher, 32 bytes hash + 8 bytes value (LE)
-        var blobBytes = new Uint8Array(count * 40);
+    var batchKey = 'batch_' + Date.now();
+    try {
+        var codes = [], hashPromises = [];
         for (var i = 0; i < count; i++) {
-            var offset = i * 40;
-            blobBytes.set(hashes[i], offset);
-            blobBytes.set(uint64ToLE(valueGroth), offset + 32);
+            var code = generateCode();
+            codes.push(code);
+            hashPromises.push(sha256(normalizeCode(code)));
         }
-        var blobHex = bytesToHex(blobBytes);
+        var hashes = await Promise.all(hashPromises);
 
+        // Persist before broadcasting: an interrupted transaction must never
+        // leave the creator without the codes that unlock the funds.
+        var store = adGetStore();
+        store[batchKey] = {
+            assetId: assetId,
+            valuePerVoucher: valueGroth,
+            count: count,
+            createdAt: Date.now(),
+            txid: null,
+            txStatus: 'pending',
+            codes: codes.map(function(c, idx) {
+                return { code: c, hash: bytesToHex(hashes[idx]), value: valueGroth, status: 'pending' };
+            })
+        };
+        adSetStore(store);
+        adRenderSavedCodes();
+
+        var blobBytes = new Uint8Array(count * 40);
+        for (var k = 0; k < count; k++) {
+            blobBytes.set(hashes[k], k * 40);
+            blobBytes.set(uint64ToLE(valueGroth), k * 40 + 32);
+        }
+
+        adSetLoadingText('Creating batch on-chain...');
         var args = 'role=user,action=create_batch,cid=' + AIRDROP_CID
-            + ',asset_id=' + assetId
-            + ',count=' + count
-            + ',vouchers=' + blobHex;
+            + ',asset_id=' + assetId + ',count=' + count + ',vouchers=' + bytesToHex(blobBytes);
 
-        return adTx(args).then(function(result) {
-            adHideLoading();
-            btnCreate.disabled = false;
-
-            adToast('Batch created with ' + count + ' vouchers!', 'success');
-
-            // Show the generated codes
-            var resultEl = document.getElementById('create-result');
-            resultEl.innerHTML = adRenderCodeList(codes);
-
-            // Store codes locally for display
-            var batchKey = 'batch_' + Date.now();
-            createdCodes[batchKey] = codes;
-
-            adLoadStats();
-            adLoadMyBatches();
+        var res = await adTx(args, function(phase, txid, secs) {
+            if (phase === 'signing') adSetLoadingText('Signing transaction...');
+            if (phase === 'submitted') {
+                adSetLoadingText('Submitted, waiting for confirmation...');
+                var s = adGetStore();
+                if (s[batchKey]) { s[batchKey].txid = txid; adSetStore(s); }
+            }
+            if (phase === 'waiting') adSetLoadingText('Waiting for confirmation (' + secs + 's)...');
         });
-    }).catch(function(e) {
+
+        var s2 = adGetStore();
+        if (s2[batchKey]) {
+            s2[batchKey].txid = res.txid;
+            s2[batchKey].txStatus = res.status === 'completed' ? 'confirmed' : 'pending';
+            if (res.status === 'completed') {
+                s2[batchKey].codes.forEach(function(c) { c.status = 'available'; });
+            }
+            adSetStore(s2);
+        }
+
         adHideLoading();
         btnCreate.disabled = false;
+        adToast(res.status === 'completed'
+            ? 'Batch confirmed! ' + count + ' codes ready to share.'
+            : 'Batch submitted. Codes saved — use Refresh Status to confirm.', 'success');
+
+        adRenderSavedCodes();
+        adLoadStats();
+        adLoadMyBatches();
+        adLoadBalances();
+
+        var section = document.getElementById('saved-codes-section');
+        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+        adHideLoading();
+        btnCreate.disabled = false;
+        var store2 = adGetStore();
+        if (store2[batchKey]) {
+            store2[batchKey].txStatus = 'failed';
+            store2[batchKey].codes.forEach(function(c) { c.status = 'failed'; });
+            adSetStore(store2);
+            adRenderSavedCodes();
+        }
         adToast('Failed to create batch: ' + (e.message || e), 'error');
-    });
-}
-
-function adRenderCodeList(codes) {
-    var html = '<div class="ad-code-list">'
-        + '<div class="ad-code-list-header">'
-        + '<span class="ad-code-list-title">Generated Voucher Codes (' + codes.length + ')</span>'
-        + '<button class="ad-copy-all-btn" onclick="adCopyAllCodes(this)">Copy All</button>'
-        + '</div>';
-
-    for (var i = 0; i < codes.length; i++) {
-        html += '<div class="ad-code-item">'
-            + '<span class="ad-code-text">' + escapeHtml(codes[i]) + '</span>'
-            + '<button class="ad-code-copy-btn" onclick="adCopyCode(this, \'' + codes[i] + '\')">'
-            + '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
-            + '<span>Copy</span>'
-            + '</button></div>';
+    } finally {
+        adTxInFlight = false;
     }
-    html += '</div>';
-
-    // Hidden textarea for copy all
-    html += '<textarea id="ad-copy-all-area" style="position:absolute;left:-9999px;">' + codes.join('\n') + '</textarea>';
-    return html;
-}
-
-function adCopyCode(btn, code) {
-    navigator.clipboard.writeText(code).then(function() {
-        btn.classList.add('copied');
-        var spanEl = btn.querySelector('span');
-        if (spanEl) spanEl.textContent = 'Copied!';
-        setTimeout(function() {
-            btn.classList.remove('copied');
-            if (spanEl) spanEl.textContent = 'Copy';
-        }, 1500);
-    }).catch(function() {
-        // Fallback for QT WebEngine
-        var ta = document.createElement('textarea');
-        ta.value = code;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch(e) {}
-        document.body.removeChild(ta);
-        btn.classList.add('copied');
-        var spanEl = btn.querySelector('span');
-        if (spanEl) spanEl.textContent = 'Copied!';
-        setTimeout(function() {
-            btn.classList.remove('copied');
-            if (spanEl) spanEl.textContent = 'Copy';
-        }, 1500);
-    });
-}
-
-function adCopyAllCodes(btn) {
-    var area = document.getElementById('ad-copy-all-area');
-    if (!area) return;
-    var text = area.value;
-    navigator.clipboard.writeText(text).then(function() {
-        btn.textContent = 'Copied!';
-        setTimeout(function() { btn.textContent = 'Copy All'; }, 1500);
-    }).catch(function() {
-        area.style.position = 'fixed';
-        area.style.left = '0';
-        area.select();
-        try { document.execCommand('copy'); } catch(e) {}
-        area.style.position = 'absolute';
-        area.style.left = '-9999px';
-        btn.textContent = 'Copied!';
-        setTimeout(function() { btn.textContent = 'Copy All'; }, 1500);
-    });
 }
 
 // =============================================================================
-// My Batches
+// Saved Codes
+// =============================================================================
+
+function adRenderSavedCodes() {
+    var el = document.getElementById('saved-codes-list');
+    if (!el) return;
+
+    var store = adGetStore();
+    var keys = adStoreKeys();
+    if (keys.length === 0) {
+        el.innerHTML = '<div class="ad-empty">'
+            + '<svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2z"/></svg>'
+            + '<div>No codes yet. Create a batch to generate voucher codes.</div></div>';
+        return;
+    }
+
+    var html = '';
+    for (var i = 0; i < keys.length; i++) {
+        var b = store[keys[i]];
+        if (!b || !b.codes) continue;
+        var symbol = adGetAssetSymbol(b.assetId);
+        var decimals = adGetAssetDecimals(b.assetId);
+        var created = b.createdAt ? new Date(b.createdAt).toLocaleString() : '';
+        var badge = b.txStatus === 'confirmed' ? '<span class="ad-badge ok">Confirmed</span>'
+                  : b.txStatus === 'failed' ? '<span class="ad-badge bad">Failed</span>'
+                  : '<span class="ad-badge wait">Pending</span>';
+
+        var avail = 0, claimed = 0;
+        b.codes.forEach(function(c) {
+            if (c.status === 'available') avail++;
+            if (c.status === 'claimed') claimed++;
+        });
+
+        html += '<div class="ad-saved-batch">'
+            + '<div class="ad-saved-header">'
+            + '<span class="ad-saved-title">' + b.codes.length + ' codes &middot; '
+            + adFormatAmount(b.valuePerVoucher, decimals) + ' ' + escapeHtml(symbol) + ' each</span>'
+            + badge + '</div>'
+            + '<div class="ad-saved-meta">' + escapeHtml(created)
+            + (b.txStatus === 'confirmed' ? ' &middot; ' + avail + ' available, ' + claimed + ' claimed' : '')
+            + '</div>';
+
+        if (b.txStatus === 'failed') {
+            html += '<div class="ad-saved-warn">Transaction failed — these codes were never written to the blockchain.</div>';
+        }
+
+        html += '<div class="ad-code-list">';
+        for (var j = 0; j < b.codes.length; j++) {
+            var c = b.codes[j];
+            var cls = c.status === 'claimed' ? 'claimed' : (c.status === 'available' ? 'ok' : (c.status === 'failed' || c.status === 'not found' ? 'bad' : 'wait'));
+            html += '<div class="ad-code-item">'
+                + '<span class="ad-code-text">' + escapeHtml(c.code) + '</span>'
+                + '<span class="ad-code-status ' + cls + '">' + escapeHtml(c.status) + '</span>'
+                + '<button class="ad-code-copy-btn" onclick="adCopyCode(this, \'' + escapeHtml(c.code) + '\')">'
+                + '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
+                + '<span>Copy</span></button></div>';
+        }
+        html += '</div>';
+
+        html += '<div class="ad-btn-row" style="margin-top:10px;">'
+            + '<button class="ad-btn ad-btn-secondary ad-btn-sm" onclick="adCopyBatch(\'' + keys[i] + '\')">Copy All</button>'
+            + '<button class="ad-btn ad-btn-secondary ad-btn-sm" onclick="adExportBatch(\'' + keys[i] + '\')">Export CSV</button>'
+            + '<button class="ad-btn ad-btn-danger ad-btn-sm" onclick="adForgetBatch(\'' + keys[i] + '\')">Forget</button>'
+            + '</div></div>';
+    }
+    el.innerHTML = html;
+}
+
+function adCopyCode(btn, code) {
+    adCopyText(code).then(function() {
+        btn.classList.add('copied');
+        var spanEl = btn.querySelector('span');
+        if (spanEl) spanEl.textContent = 'Copied!';
+        setTimeout(function() {
+            btn.classList.remove('copied');
+            if (spanEl) spanEl.textContent = 'Copy';
+        }, 1500);
+    }).catch(function() { adToast('Copy failed', 'error'); });
+}
+
+function adBatchText(key) {
+    var b = adGetStore()[key];
+    if (!b) return '';
+    var symbol = adGetAssetSymbol(b.assetId);
+    var decimals = adGetAssetDecimals(b.assetId);
+    return b.codes.map(function(c, i) {
+        return (i + 1) + '. ' + c.code + ' - ' + adFormatAmount(c.value, decimals) + ' ' + symbol;
+    }).join('\n');
+}
+
+function adCopyBatch(key) {
+    adCopyText(adBatchText(key))
+        .then(function() { adToast('All codes copied', 'success'); })
+        .catch(function() { adToast('Copy failed', 'error'); });
+}
+
+function adExportBatch(key) {
+    var b = adGetStore()[key];
+    if (!b) return;
+    var symbol = adGetAssetSymbol(b.assetId);
+    var decimals = adGetAssetDecimals(b.assetId);
+    var csv = 'Number,Code,Value,Asset,Status\n';
+    b.codes.forEach(function(c, i) {
+        csv += (i + 1) + ',' + c.code + ',' + adFormatAmount(c.value, decimals) + ',' + symbol + ',' + c.status + '\n';
+    });
+    try {
+        var url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'airdrop_codes_' + key + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+        // Downloads are blocked in some embedded browsers — clipboard is the fallback.
+        adCopyText(csv).then(function() { adToast('Download blocked — CSV copied to clipboard', 'success'); });
+    }
+}
+
+function adForgetBatch(key) {
+    var b = adGetStore()[key];
+    var unclaimed = b ? b.codes.filter(function(c) { return c.status !== 'claimed'; }).length : 0;
+    var warn = 'Remove this batch from local storage?';
+    if (unclaimed > 0) warn += '\n\n' + unclaimed + ' code(s) are not claimed yet. Once removed they cannot be recovered — cancel the batch first if you want the funds back.';
+    if (!confirm(warn)) return;
+    var store = adGetStore();
+    delete store[key];
+    adSetStore(store);
+    adRenderSavedCodes();
+}
+
+// Reconcile every locally stored code against the chain.
+async function adRefreshSavedStatuses() {
+    if (!isConnected) { adToast('Wallet not connected', 'error'); return; }
+    var store = adGetStore();
+    var keys = adStoreKeys();
+    if (!keys.length) return;
+
+    var btn = document.getElementById('btn-refresh-codes');
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+
+    try {
+        for (var i = 0; i < keys.length; i++) {
+            var b = store[keys[i]];
+            if (!b || !b.codes) continue;
+            var anyFound = false;
+            for (var j = 0; j < b.codes.length; j++) {
+                var c = b.codes[j];
+                try {
+                    var data = await adCall('role=user,action=check_voucher,cid=' + AIRDROP_CID + ',hash=' + c.hash);
+                    var v = data.voucher || data;
+                    c.status = v.redeemed ? 'claimed' : 'available';
+                    anyFound = true;
+                } catch (e) {
+                    if (/not found/i.test(e.message || '')) c.status = 'not found';
+                }
+            }
+            if (anyFound) b.txStatus = 'confirmed';
+            else if (b.txStatus === 'pending' && b.txid) b.txStatus = await adResolveTxStatus(b.txid);
+        }
+        adSetStore(store);
+        adRenderSavedCodes();
+        adToast('Code statuses updated', 'success');
+    } catch (e) {
+        adToast('Refresh failed: ' + (e.message || e), 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh Status'; }
+    }
+}
+
+async function adResolveTxStatus(txid) {
+    var name = await adFetchTxStatus(txid);
+    if (name === 'completed') return 'confirmed';
+    if (name === 'failed' || name === 'cancelled') return 'failed';
+    return 'pending';
+}
+
+// =============================================================================
+// My Batches (on-chain)
 // =============================================================================
 
 function adLoadMyBatches() {
     if (!isConnected) return;
-    var args = 'role=user,action=view_my_batches,cid=' + AIRDROP_CID;
-    adCall(args).then(function(data) {
+    adCall('role=user,action=view_my_batches,cid=' + AIRDROP_CID).then(function(data) {
         adRenderBatches(data.batches || []);
     }).catch(function(e) {
         console.error('[Airdrop] Failed to load batches:', e);
         var el = document.getElementById('batches-list');
-        if (el) {
-            el.innerHTML = '<div class="ad-empty">'
-                + '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>'
-                + '<div>Could not load batches</div></div>';
-        }
+        if (el) el.innerHTML = '<div class="ad-empty"><div>Could not load batches: ' + escapeHtml(e.message || String(e)) + '</div></div>';
     });
 }
 
@@ -1530,7 +1920,6 @@ function adRenderBatches(batches) {
         return;
     }
 
-    // Sort by ID descending
     batches.sort(function(a, b) { return (b.id || 0) - (a.id || 0); });
 
     var html = '';
@@ -1542,26 +1931,18 @@ function adRenderBatches(batches) {
         var total = b.total_count || 0;
         var redeemed = b.redeemed_count || 0;
         var unclaimed = total - redeemed;
-        var valuePerVoucher = b.value_per_voucher || 0;
 
-        var badgeClass = 'empty';
-        var badgeText = 'All Available';
-        if (redeemed > 0 && redeemed < total) {
-            badgeClass = 'partial';
-            badgeText = redeemed + '/' + total + ' Claimed';
-        } else if (redeemed >= total) {
-            badgeClass = 'full';
-            badgeText = 'All Claimed';
-        }
+        var badgeClass = 'empty', badgeText = 'All Available';
+        if (redeemed > 0 && redeemed < total) { badgeClass = 'partial'; badgeText = redeemed + '/' + total + ' Claimed'; }
+        else if (redeemed >= total) { badgeClass = 'full'; badgeText = 'All Claimed'; }
 
         html += '<div class="ad-batch-card" id="batch-' + b.id + '" onclick="adToggleBatch(' + b.id + ')">'
             + '<div class="ad-batch-header">'
             + '<span class="ad-batch-id">Batch #' + b.id + '</span>'
-            + '<span class="ad-batch-badge ' + badgeClass + '">' + badgeText + '</span>'
-            + '</div>'
+            + '<span class="ad-batch-badge ' + badgeClass + '">' + badgeText + '</span></div>'
             + '<div class="ad-batch-meta">'
-            + '<div>Asset: <span>' + symbol + ' (' + aid + ')</span></div>'
-            + '<div>Value: <span>' + adFormatAmount(valuePerVoucher, decimals) + ' ' + symbol + '</span></div>'
+            + '<div>Asset: <span>' + escapeHtml(symbol) + ' (' + aid + ')</span></div>'
+            + '<div>Value: <span>' + adFormatAmount(b.value_per_voucher, decimals) + ' ' + escapeHtml(symbol) + '</span></div>'
             + '<div>Total: <span>' + total + '</span></div>'
             + '<div>Remaining: <span>' + unclaimed + '</span></div>'
             + '</div>'
@@ -1573,7 +1954,6 @@ function adRenderBatches(batches) {
                 + '<button class="ad-btn ad-btn-danger ad-btn-sm" onclick="event.stopPropagation();adCancelBatch(' + b.id + ')">Cancel &amp; Refund Unclaimed</button>'
                 + '</div>';
         }
-
         html += '</div></div>';
     }
     el.innerHTML = html;
@@ -1582,38 +1962,37 @@ function adRenderBatches(batches) {
 function adToggleBatch(batchId) {
     var card = document.getElementById('batch-' + batchId);
     if (!card) return;
-
     var wasExpanded = card.classList.contains('expanded');
     card.classList.toggle('expanded');
-
-    if (!wasExpanded) {
-        adLoadBatchVouchers(batchId);
-    }
+    if (!wasExpanded) adLoadBatchVouchers(batchId);
 }
 
 function adLoadBatchVouchers(batchId) {
     var container = document.getElementById('batch-vouchers-' + batchId);
     if (!container) return;
 
-    var args = 'role=user,action=view_batch_vouchers,cid=' + AIRDROP_CID + ',batch_id=' + batchId;
-    adCall(args).then(function(data) {
+    adCall('role=user,action=view_batch_vouchers,cid=' + AIRDROP_CID + ',batch_id=' + batchId).then(function(data) {
         var vouchers = data.vouchers || [];
-        if (vouchers.length === 0) {
+        if (!vouchers.length) {
             container.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">No vouchers found</div>';
             return;
         }
+        // Map hashes back to the codes stored locally so the creator sees
+        // which specific code has been claimed.
+        var byHash = {};
+        var store = adGetStore();
+        Object.keys(store).forEach(function(k) {
+            (store[k].codes || []).forEach(function(c) { byHash[c.hash] = c.code; });
+        });
 
         var html = '';
         for (var i = 0; i < vouchers.length; i++) {
             var v = vouchers[i];
             var hash = v.hash || '';
-            var shortHash = hash.length > 12 ? hash.substring(0, 6) + '..' + hash.substring(hash.length - 4) : hash;
-            var redeemed = v.redeemed || 0;
-            var statusStr = redeemed ? '<span style="color:var(--warning);">Claimed</span>' : '<span style="color:var(--success);">Available</span>';
-
+            var label = byHash[hash] || (hash.length > 12 ? hash.substring(0, 6) + '..' + hash.substring(hash.length - 4) : hash);
             html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:6px 0;border-bottom:1px solid var(--glass-border);">'
-                + '<span style="font-family:var(--font-mono);color:var(--text-secondary);" title="' + escapeHtml(hash) + '">' + escapeHtml(shortHash) + '</span>'
-                + statusStr
+                + '<span style="font-family:var(--font-mono);color:var(--text-secondary);" title="' + escapeHtml(hash) + '">' + escapeHtml(label) + '</span>'
+                + (v.redeemed ? '<span style="color:var(--warning);">Claimed</span>' : '<span style="color:var(--success);">Available</span>')
                 + '</div>';
         }
         container.innerHTML = html;
@@ -1623,29 +2002,30 @@ function adLoadBatchVouchers(batchId) {
 }
 
 function adCancelBatch(batchId) {
-    if (!confirm('Cancel batch #' + batchId + '?\n\nUnclaimed voucher funds will be returned to your wallet.')) return;
+    if (adTxInFlight) return;
+    if (!confirm('Cancel batch #' + batchId + '?\n\nUnclaimed voucher funds will be returned to your wallet and the codes will stop working.')) return;
 
+    adTxInFlight = true;
     adShowLoading('Cancelling batch...');
-    var args = 'role=user,action=cancel_batch,cid=' + AIRDROP_CID + ',batch_id=' + batchId;
-    adTx(args).then(function(result) {
+    adTx('role=user,action=cancel_batch,cid=' + AIRDROP_CID + ',batch_id=' + batchId, function(phase, txid, secs) {
+        if (phase === 'signing') adSetLoadingText('Signing transaction...');
+        if (phase === 'submitted') adSetLoadingText('Submitted, waiting for confirmation...');
+        if (phase === 'waiting') adSetLoadingText('Waiting for confirmation (' + secs + 's)...');
+    }).then(function(res) {
         adHideLoading();
-        adToast('Batch #' + batchId + ' cancelled!', 'success');
+        adToast(res.status === 'completed'
+            ? 'Batch #' + batchId + ' cancelled, funds returned'
+            : 'Cancel submitted. Waiting for confirmation.',
+            res.status === 'completed' ? 'success' : '');
         adLoadMyBatches();
         adLoadStats();
+        adLoadBalances();
     }).catch(function(e) {
         adHideLoading();
         adToast('Cancel failed: ' + (e.message || e), 'error');
+    }).then(function() {
+        adTxInFlight = false;
     });
-}
-
-// =============================================================================
-// HTML Escaping
-// =============================================================================
-
-function escapeHtml(str) {
-    var div = document.createElement('div');
-    div.appendChild(document.createTextNode(str));
-    return div.innerHTML;
 }
 
 // =============================================================================
@@ -1658,12 +2038,9 @@ function setupCodeInput() {
 
     input.addEventListener('input', function() {
         formatCodeInput(input);
-        var norm = normalizeCode(input.value);
         var btnCheck = document.getElementById('btn-check');
         var btnClaim = document.getElementById('btn-claim');
-        btnCheck.disabled = norm.length < 4 || !isConnected;
-
-        // Hide claim button and result when code changes
+        btnCheck.disabled = normalizeCode(input.value).length < 4 || !isConnected;
         btnClaim.style.display = 'none';
         document.getElementById('claim-result').innerHTML = '';
         input.classList.remove('success', 'error');
@@ -1671,15 +2048,11 @@ function setupCodeInput() {
     });
 
     input.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            var btnClaim = document.getElementById('btn-claim');
-            if (btnClaim.style.display !== 'none' && !btnClaim.disabled) {
-                adClaimVoucher();
-            } else {
-                adCheckVoucher();
-            }
-        }
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        var btnClaim = document.getElementById('btn-claim');
+        if (btnClaim.style.display !== 'none' && !btnClaim.disabled) adClaimVoucher();
+        else adCheckVoucher();
     });
 }
 
@@ -1690,49 +2063,33 @@ function setupCodeInput() {
 function adOnConnected() {
     isConnected = true;
     var dot = document.getElementById('ad-conn-dot');
-    if (dot) {
-        dot.classList.add('connected');
-        dot.title = 'Wallet connected';
-    }
-    var banner = document.getElementById('ad-conn-banner');
-    if (banner) banner.style.display = 'none';
+    if (dot) { dot.classList.add('connected'); dot.title = 'Wallet connected'; }
+    adClearContractError();
 
-    // Enable buttons
     var btnCheck = document.getElementById('btn-check');
     var codeInput = document.getElementById('claim-code');
-    if (btnCheck && codeInput) {
-        var norm = normalizeCode(codeInput.value || '');
-        btnCheck.disabled = norm.length < 4;
-    }
+    if (btnCheck && codeInput) btnCheck.disabled = normalizeCode(codeInput.value).length < 4;
 
+    adLoadWalletAssets().then(function() { adUpdateCost(); });
     adLoadStats();
-    adUpdateCost();
+
     var managePanel = document.getElementById('panel-manage');
-    if (managePanel && managePanel.classList.contains('active')) {
-        adLoadMyBatches();
-    }
+    if (managePanel && managePanel.classList.contains('active')) adLoadMyBatches();
 }
 
 function adOnDisconnected() {
     isConnected = false;
     var dot = document.getElementById('ad-conn-dot');
-    if (dot) {
-        dot.classList.remove('connected');
-        dot.title = 'Wallet disconnected';
-    }
+    if (dot) { dot.classList.remove('connected'); dot.title = 'Wallet disconnected'; }
     var banner = document.getElementById('ad-conn-banner');
     if (banner) {
         banner.style.display = '';
-        banner.textContent = 'Wallet disconnected. Please open this dApp from BEAM Desktop Wallet.';
+        banner.textContent = 'Wallet disconnected. Open this dApp from the BEAM Wallet.';
     }
-
-    // Disable buttons
-    var btnCheck = document.getElementById('btn-check');
-    var btnClaim = document.getElementById('btn-claim');
-    var btnCreate = document.getElementById('btn-create');
-    if (btnCheck) btnCheck.disabled = true;
-    if (btnClaim) btnClaim.disabled = true;
-    if (btnCreate) btnCreate.disabled = true;
+    ['btn-check', 'btn-claim', 'btn-create'].forEach(function(id) {
+        var b = document.getElementById(id);
+        if (b) b.disabled = true;
+    });
 }
 
 // =============================================================================
@@ -1742,9 +2099,17 @@ function adOnDisconnected() {
 async function init() {
     console.log('[Airdrop] Initializing...');
     setupCodeInput();
+    adRenderSavedCodes();
 
-    // Load shader FIRST before connecting (matches Fuddle pattern)
-    await loadShader();
+    var cidEl = document.getElementById('ad-contract-id');
+    if (cidEl) cidEl.textContent = AIRDROP_CID.substring(0, 10) + '...' + AIRDROP_CID.substring(AIRDROP_CID.length - 8);
+
+    try {
+        await loadShader();
+    } catch (e) {
+        console.error('[Airdrop] Shader load failed:', e);
+        adToast('Failed to load contract shader: ' + (e.message || e), 'error');
+    }
 
     connector = new BeamDappConnector({
         appName: 'Airdrop',
@@ -1753,23 +2118,13 @@ async function init() {
         debug: true
     });
 
-    connector.on('connected', function() {
-        console.log('[Airdrop] Wallet connected');
-        adOnConnected();
-    });
-
-    connector.on('disconnected', function() {
-        console.log('[Airdrop] Wallet disconnected');
-        adOnDisconnected();
-    });
-
-    connector.on('error', function(err) {
-        console.error('[Airdrop] Connection error:', err);
-    });
+    connector.on('connected', function() { console.log('[Airdrop] Wallet connected'); adOnConnected(); });
+    connector.on('disconnected', function() { console.log('[Airdrop] Wallet disconnected'); adOnDisconnected(); });
+    connector.on('error', function(err) { console.error('[Airdrop] Connection error:', err); });
 
     try {
         await connector.connect();
-    } catch(e) {
+    } catch (e) {
         console.error('[Airdrop] Connection failed:', e);
         adOnDisconnected();
     }
