@@ -1122,12 +1122,24 @@ function adGetAssetSymbol(aid) { return adGetAsset(aid).symbol; }
 function adGetAssetDecimals(aid) { return adGetAsset(aid).decimals; }
 
 // Excludes I, O, 0 and 1 — codes get read off screens and retyped by hand.
+//
+// The code IS the key to the locked funds. Math.random() is xorshift128+ in V8
+// and is not cryptographically secure: a few outputs from one page context are
+// enough to recover the generator state and reproduce every other value. Codes
+// are meant to be handed out, so someone given a few legitimately could derive
+// the batch's remaining unclaimed codes and take the rest of the airdrop.
 function generateCode() {
     var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var limit = Math.floor(256 / chars.length) * chars.length; // reject bias
+    var buf = new Uint8Array(1);
     var parts = [];
     for (var p = 0; p < 4; p++) {
         var part = '';
-        for (var i = 0; i < 4; i++) part += chars.charAt(Math.floor(Math.random() * chars.length));
+        for (var i = 0; i < 4; i++) {
+            var b;
+            do { crypto.getRandomValues(buf); b = buf[0]; } while (b >= limit);
+            part += chars.charAt(b % chars.length);
+        }
         parts.push(part);
     }
     return parts.join('-');
